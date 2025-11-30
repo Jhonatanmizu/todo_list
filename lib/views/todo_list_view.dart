@@ -1,5 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:todo_list/models/todo.dart';
+import 'package:todo_list/repositories/todo_repository.dart';
+import 'package:todo_list/widgets/todo_list_footer.dart';
 import 'package:todo_list/widgets/todo_list_item.dart';
 
 class TodoListView extends StatefulWidget {
@@ -11,31 +13,92 @@ class TodoListView extends StatefulWidget {
 
 class _TodoListViewState extends State<TodoListView> {
   List<Todo> todoItems = [];
+  String? errorMessage;
 
   final TextEditingController todoItemController = TextEditingController();
+  final TodoRepository todoRepository = TodoRepository();
 
   final ButtonStyle style = ElevatedButton.styleFrom(
     minimumSize: const Size.fromHeight(40),
   );
 
+  @override
+  void initState() {
+    super.initState();
+    final retrievedTodoList = todoRepository.loadTodoItems();
+    retrievedTodoList.then((loadedItems) {
+      setState(() {
+        todoItems = loadedItems;
+      });
+    });
+  }
+
   void onPressed() {
     String todoItem = todoItemController.text;
     if (todoItem.isEmpty) {
+      setErrorMessage();
       return;
     }
     final newTodo = Todo(title: todoItem, createdAt: DateTime.now());
     setState(() {
       todoItems.add(newTodo);
     });
+    todoRepository.saveTodoList(todoItems);
     todoItemController.clear();
+    clearErrorMessage();
   }
 
   void onSubmitted(String value) {
+    if (value.isEmpty) {
+      setErrorMessage();
+      return;
+    }
     final newTodo = Todo(title: value, createdAt: DateTime.now());
     setState(() {
       todoItems.add(newTodo);
     });
+    todoRepository.saveTodoList(todoItems);
     todoItemController.clear();
+    clearErrorMessage();
+  }
+
+  void clearTodoList() async {
+    await todoRepository.clearTodoItems();
+    setState(() {
+      todoItems.clear();
+    });
+  }
+
+  void deleteTodoItem(Todo todoToDelete) async {
+    await todoRepository.deleteTodoItem(todoToDelete);
+    setState(() {
+      todoItems.removeWhere(
+        (item) =>
+            item.title == todoToDelete.title &&
+            item.createdAt == todoToDelete.createdAt,
+      );
+    });
+  }
+
+  void editTodoItem(Todo todoToEdit) async {
+    todoItemController.text = todoToEdit.title;
+    setState(() {
+      todoItems.remove(todoToEdit);
+    });
+    await todoRepository.deleteTodoItem(todoToEdit);
+  }
+
+  void setErrorMessage() {
+    setState(() {
+      errorMessage = "This field is required";
+    });
+  }
+
+  void clearErrorMessage() {
+    if (errorMessage == null) return;
+    setState(() {
+      errorMessage = null;
+    });
   }
 
   @override
@@ -53,11 +116,12 @@ class _TodoListViewState extends State<TodoListView> {
           children: [
             TextField(
               controller: todoItemController,
-              decoration: const InputDecoration(
+              decoration: InputDecoration(
                 hintText: 'Enter your todo item',
-                label: Text('Todo Item'),
+                label: const Text('Todo Item'),
                 // errorText: "This field is required",
-                border: OutlineInputBorder(),
+                border: const OutlineInputBorder(),
+                errorText: errorMessage,
               ),
               onSubmitted: onSubmitted,
             ),
@@ -79,42 +143,15 @@ class _TodoListViewState extends State<TodoListView> {
                     TodoListItem(
                       todoText: item.title,
                       createdAt: item.createdAt,
-                      onDelete: () => setState(() {
-                        todoItems.remove(item);
-                      }),
+                      onDelete: () => {deleteTodoItem(item)},
                       onEdit: () {
-                        todoItemController.text = item.title;
-                        setState(() {
-                          todoItems.remove(item);
-                        });
+                        editTodoItem(item);
                       },
                     ),
                 ],
               ),
             ),
-            Row(
-              mainAxisAlignment: MainAxisAlignment.spaceBetween,
-              children: [
-                Text(
-                  'Total Todo Items: ${todoItems.length}',
-                  style: const TextStyle(
-                    fontWeight: FontWeight.bold,
-                    fontSize: 16,
-                  ),
-                ),
-                ElevatedButton(
-                  onPressed: () {
-                    setState(() {
-                      todoItems.clear();
-                    });
-                  },
-                  child: Text(
-                    "Clear All",
-                    style: TextStyle(fontWeight: FontWeight.bold),
-                  ),
-                ),
-              ],
-            ),
+            TodoListFooter(todoItems: todoItems, clearTodoList: clearTodoList),
           ],
         ),
       ),
